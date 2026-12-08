@@ -96,7 +96,7 @@ for byte as it came in, except what you changed. There's nothing to configure an
     <td colspan="2">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="web/assets/folders-dark.webp">
-        <img src="web/assets/folders-light.webp" alt="The QuickEdit source folder open in QuickEdit: the Files and Search switcher above a file tree with Material icons (coloured folders, Swift files), FolderModel.swift selected, and that file open, highlighted as Swift.">
+        <img src="web/assets/folders-light.webp" alt="The QuickEdit source folder open in QuickEdit: the Files and Search switcher above a file tree with Material icons (coloured folders, Swift files), FolderModel.swift selected, and that file in the second of two tabs, highlighted as Swift.">
       </picture>
     </td>
   </tr>
@@ -107,7 +107,7 @@ for byte as it came in, except what you changed. There's nothing to configure an
     <td colspan="2">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="web/assets/search-dark.webp">
-        <img src="web/assets/search-light.webp" alt="Find in Folder in the QuickEdit sidebar: FolderIndex searched with Match Case on and FileIndex in the replace field, 20 results in 5 files, each match struck through in red with its replacement in green, and the selected match open in FolderModel.swift on line 163.">
+        <img src="web/assets/search-light.webp" alt="Find in Folder in the QuickEdit sidebar: FolderIndex searched with Match Case on and FileIndex in the replace field, 20 results in 5 files, each match struck through in red with its replacement in green, and the selected match open in FolderModel.swift on line 163, the second of two tabs.">
       </picture>
     </td>
   </tr>
