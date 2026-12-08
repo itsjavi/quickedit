@@ -549,6 +549,43 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         textView.scrollRangeToVisible(NSRange(location: location, length: 0))
     }
 
+    /// Selects a Find in Folder match, scrolls it to the middle and flashes it (the find indicator). When the text
+    /// changed since the search and the range no longer holds the match, goes to its line instead.
+    func revealSearchMatch(_ match: SearchMatch) {
+        let text = textView.string as NSString
+        guard NSMaxRange(match.range) <= text.length, text.substring(with: match.range) == match.text else {
+            goToLine(match.line, column: match.column)
+            return
+        }
+        textView.setSelectedRange(match.range)
+        textView.layoutManager?.ensureLayout(forCharacterRange: match.range)
+        textView.scrollRangeToVisible(match.range)
+        textView.centerSelectionInVisibleArea(nil)
+        // After the scroll is drawn, or the indicator shows where the text was.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let textView = self?.textView, textView.selectedRange() == match.range else { return }
+                textView.showFindIndicator(for: match.range)
+            }
+        }
+    }
+
+    /// Applies Replace in Folder's edits (ascending, for the current text) as one undoable change.
+    func applyReplacements(_ edits: [SearchReplacement.Edit], actionName: String) {
+        guard !edits.isEmpty else { return }
+        let ranges = edits.map { NSValue(range: $0.range) }
+        guard textView.shouldChangeText(inRanges: ranges, replacementStrings: edits.map(\.replacement)) else { return }
+        keepingViewport {
+            let storage = document.textStorage
+            storage.beginEditing()
+            for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.replacement) }
+            storage.endEditing()
+        }
+        textView.didChangeText()
+        textView.undoManager?.setActionName(actionName)
+        textView.breakUndoCoalescing()
+    }
+
     @objc func showGoToLine(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "Go to Line"

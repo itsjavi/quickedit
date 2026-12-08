@@ -41,6 +41,14 @@ for byte as it came in, except what you changed. There's nothing to configure an
   name, and New File, New Folder, Rename, Move (drag) and Move to Trash in the tree. Open files follow renames and moves.
   Files and folders get [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) icons,
   in light and dark variants (or Finder's icons, in Settings).
+- **Find and replace in folders.** Find › Find in Folder… (⇧⌘F) searches every file of the folder as you type, with
+  Match Case, Whole Word and regular expressions (Aa, ab, .\*) and files to include or exclude, like VS Code. Results
+  stream in by file with the match highlighted: click one to open it with the match selected, or step through them with
+  F4 and ⇧F4. Replace in Folder… (⌥⇧⌘F) previews each replacement (`$1` for regex groups), then changes open files in
+  their windows, where Undo works, and saves the rest in their own encoding, line endings and permissions. Files that
+  changed since the search are left alone, and Undo Replace puts back the rest. Built for huge monorepos: the first
+  results show up at once in folders with hundreds of thousands of files, and ⌘P lists files while the folder is
+  still being read.
 - **Syntax highlighting** with tree-sitter for JavaScript/JSX, TypeScript/TSX, [Lumiose](https://itsjavi.com/lumiose/) components (`.stsx`/`.sjsx`,
   with their `<style>` blocks as CSS), CSS, SCSS/Sass/Less, HTML, Vue, Svelte, Markdown, CSV/TSV (rainbow columns),
   JSON/JSONC/JSON Lines, YAML, TOML, GraphQL, Protocol Buffers, Terraform/HCL, Nix, SpiceDB schemas, C, C++,
@@ -88,12 +96,23 @@ for byte as it came in, except what you changed. There's nothing to configure an
     <td colspan="2">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="web/assets/folders-dark.webp">
-        <img src="web/assets/folders-light.webp" alt="The QuickEdit source folder open in QuickEdit: a file tree with Material icons (coloured folders, Swift files) in the sidebar, FolderModel.swift selected, and that file in the second of two tabs, highlighted as Swift.">
+        <img src="web/assets/folders-light.webp" alt="The QuickEdit source folder open in QuickEdit: the Files and Search switcher above a file tree with Material icons (coloured folders, Swift files), FolderModel.swift selected, and that file open, highlighted as Swift.">
       </picture>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">Folders, with a file tree and Quick Open</td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/assets/search-dark.webp">
+        <img src="web/assets/search-light.webp" alt="Find in Folder in the QuickEdit sidebar: FolderIndex searched with Match Case on and FileIndex in the replace field, 20 results in 5 files, each match struck through in red with its replacement in green, and the selected match open in FolderModel.swift on line 163.">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Find and replace in folders</td>
   </tr>
   <tr>
     <td width="50%">

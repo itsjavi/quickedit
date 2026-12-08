@@ -347,8 +347,9 @@
                 you show them, and the folder's files open as tabs of one window.
               </p>
               <p>
-                Press <kbd>⌘P</kbd> to open any file by name. Create, rename, move and trash files
-                right in the tree; open files follow along.
+                Press <kbd>⌘P</kbd> to open any file by name, even while a huge folder is still
+                being read. Create, rename, move and trash files right in the tree; open files
+                follow along.
               </p>
               <p>
                 Files and folders get icons from the
@@ -363,9 +364,42 @@
                 <img
                   src="assets/folders-light.webp"
                   width="1600"
-                  height="1088"
+                  height="1031"
                   loading="lazy"
-                  alt="The QuickEdit source folder open in QuickEdit: a file tree with Material icons (coloured folders, Swift files) in the sidebar, FolderModel.swift selected, and that file in the second of two tabs, highlighted as Swift."
+                  alt="The QuickEdit source folder open in QuickEdit: the Files and Search switcher above a file tree with Material icons (coloured folders, Swift files), FolderModel.swift selected, and that file open, highlighted as Swift."
+                />
+              </picture>
+            </a>
+          </div>
+          <div class="feature">
+            <div class="feature-copy">
+              <h3>Find and replace in folders</h3>
+              <p>
+                <kbd>⇧⌘F</kbd> searches every file of the folder as you type, with Match Case, Whole
+                Word and regular expressions, and files to include or exclude, like VS Code. Results
+                stream in by file with the match highlighted; click one to open it with the match
+                selected, or step through them with <kbd>F4</kbd>.
+              </p>
+              <p>
+                <kbd>⌥⇧⌘F</kbd> previews every replacement before anything changes. Open files
+                change in their windows, where Undo works; the rest keep their encoding, line
+                endings and permissions. Files that changed since the search are left alone, and
+                Undo Replace puts everything back.
+              </p>
+              <p>
+                Built for huge monorepos: the first results show up at once, even with hundreds of
+                thousands of files.
+              </p>
+            </div>
+            <a class="feature-shot" data-lightbox href="assets/search-light.webp">
+              <picture>
+                <source srcset="assets/search-dark.webp" media="(prefers-color-scheme: dark)" />
+                <img
+                  src="assets/search-light.webp"
+                  width="1600"
+                  height="1031"
+                  loading="lazy"
+                  alt="Find in Folder in the QuickEdit sidebar: FolderIndex searched with Match Case on and FileIndex in the replace field, 20 results in 5 files, each match struck through in red with its replacement in green, and the selected match open in FolderModel.swift on line 163."
                 />
               </picture>
             </a>

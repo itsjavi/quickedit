@@ -13,14 +13,16 @@ enum FolderOpener {
         }
     }
 
-    /// Opens `file` as a tab of the folder's group, or brings its tab forward.
-    static func open(_ file: URL, in model: FolderModel) {
+    /// Opens `file` as a tab of the folder's group, or brings its tab forward; `completion` gets the document.
+    static func open(_ file: URL, in model: FolderModel, completion: ((NSDocument) -> Void)? = nil) {
         if let document = NSDocumentController.shared.document(for: file) {
             document.showWindows()
+            completion?(document)
             return
         }
-        NSDocumentController.shared.openDocument(withContentsOf: file, display: true) { _, _, error in
+        NSDocumentController.shared.openDocument(withContentsOf: file, display: true) { document, _, error in
             if let error, Dialogs.shouldPresent(error) { NSApp.presentError(error) }
+            if let document { completion?(document) }
         }
     }
 
@@ -72,12 +74,14 @@ enum FolderOpener {
 
 /// Sidebar + content for a window of a folder: the editor of one file, or the placeholder.
 final class FolderSplitViewController: NSSplitViewController {
-    let sidebar: FolderSidebarViewController
+    let container: FolderSidebarContainerViewController
+    /// The file tree (also when Search is showing).
+    var sidebar: FolderSidebarViewController { container.files }
 
     init(model: FolderModel, content: NSViewController) {
-        sidebar = FolderSidebarViewController(model: model)
+        container = FolderSidebarContainerViewController(model: model)
         super.init(nibName: nil, bundle: nil)
-        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+        let sidebarItem = NSSplitViewItem(sidebarWithViewController: container)
         sidebarItem.minimumThickness = 160
         sidebarItem.maximumThickness = 420
         sidebarItem.canCollapse = true
@@ -88,6 +92,11 @@ final class FolderSplitViewController: NSSplitViewController {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    /// Shows the sidebar when it's collapsed (Find in Folder, Show Files).
+    func revealSidebar() {
+        if let item = splitViewItems.first, item.isCollapsed { item.isCollapsed = false }
+    }
 }
 
 /// The tab a folder shows while none of its files is open.
@@ -97,7 +106,7 @@ final class FolderPlaceholderWindowController: NSWindowController, NSWindowDeleg
     init(model: FolderModel) {
         self.model = model
         let placeholder = NSViewController()
-        let label = NSTextField(wrappingLabelWithString: "Select a file in the sidebar, or press ⌘P to open one by name.")
+        let label = NSTextField(wrappingLabelWithString: "Select a file in the sidebar, press ⌘P to open one by name, or ⇧⌘F to search the folder.")
         label.alignment = .center
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false

@@ -91,6 +91,11 @@ enum MainMenu {
         find.addItem(finderItem("Find Previous", .previousMatch, "g", [.command, .shift]))
         find.addItem(finderItem("Use Selection for Find", .setSearchString, "e"))
         find.addItem(item("Jump to Selection", #selector(NSText.centerSelectionInVisibleArea(_:)), "j"))
+        find.addItem(.separator())
+        find.addItem(item("Find in Folder…", #selector(AppDelegate.findInFolder(_:)), "f", [.command, .shift]))
+        find.addItem(item("Replace in Folder…", #selector(AppDelegate.replaceInFolder(_:)), "f", [.command, .shift, .option]))
+        find.addItem(item("Next Result in Folder", #selector(AppDelegate.nextFolderSearchResult(_:)), functionKey(NSF4FunctionKey), []))
+        find.addItem(item("Previous Result in Folder", #selector(AppDelegate.previousFolderSearchResult(_:)), functionKey(NSF4FunctionKey), [.shift]))
         menu.addItem(submenu(find, title: "Find"))
 
         let lines = NSMenu(title: "Lines")
@@ -118,6 +123,7 @@ enum MainMenu {
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
         menu.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
+        menu.addItem(item("Show Files", #selector(AppDelegate.showFolderFiles(_:)), "e", [.command, .shift]))
         menu.addItem(item("Show Status Bar", #selector(AppDelegate.toggleStatusBar(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Show Line Numbers", #selector(AppDelegate.toggleLineNumbers(_:))))
@@ -173,6 +179,10 @@ enum MainMenu {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         if !key.isEmpty { item.keyEquivalentModifierMask = modifiers }
         return item
+    }
+
+    private static func functionKey(_ key: Int) -> String {
+        String(Character(UnicodeScalar(UInt16(key))!))
     }
 
     private static func arrow(_ key: Int) -> String {

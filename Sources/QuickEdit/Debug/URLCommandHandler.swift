@@ -14,6 +14,37 @@ enum URLCommandHandler {
 }
 
 #if DEBUG
+/// Measures how late a 10 ms main-queue timer fires: main-thread stalls while something runs in the background.
+final class MainLatencyProbe {
+    static let shared = MainLatencyProbe()
+    private var timer: Timer?
+    private var last = DispatchTime.now().uptimeNanoseconds
+    private var lateness: [Double] = []
+
+    func start() {
+        lateness = []
+        last = DispatchTime.now().uptimeNanoseconds
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = DispatchTime.now().uptimeNanoseconds
+                self.lateness.append(max(0, Double(now - self.last) / 1e6 - 10))
+                self.last = now
+            }
+        }
+        RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    func stop(writingTo path: String) {
+        timer?.invalidate()
+        timer = nil
+        let sorted = lateness.sorted()
+        let text = "samples: \(sorted.count)\nmax: \(sorted.last ?? 0) ms\np99: \(sorted.isEmpty ? 0 : sorted[sorted.count * 99 / 100]) ms\nmedian: \(sorted.isEmpty ? 0 : sorted[sorted.count / 2]) ms\nover50ms: \(sorted.filter { $0 > 50 }.count)\n"
+        try? text.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+}
+
 enum DebugHooks {
     static func handle(_ url: URL) {
         // Only the agents' Test build.
@@ -174,11 +205,85 @@ enum DebugHooks {
                     }
                 }
             }
+        case "ui/folder-search":
+            // Find in Folder like typing in the sidebar: q=&regex=1&case=1&word=1&include=&exclude=&replace=&show-replace=1.
+            // Absent options keep their value; `focus=1` goes through ⇧⌘F instead (seeded with the editor's selection).
+            guard let model = targetFolder(query["folder"]) else { return }
+            let search = model.search
+            if let q = query["q"] { search.pattern = q }
+            if let value = query["regex"] { search.isRegex = value == "1" }
+            if let value = query["case"] { search.matchCase = value == "1" }
+            if let value = query["word"] { search.wholeWord = value == "1" }
+            if let value = query["include"] { search.include = value; search.showsFilters = search.showsFilters || !value.isEmpty }
+            if let value = query["exclude"] { search.exclude = value; search.showsFilters = search.showsFilters || !value.isEmpty }
+            if let value = query["replace"] { search.replacement = value }
+            if let value = query["show-replace"] { search.showsReplace = value == "1" }
+            model.sidebarMode = .search
+            search.queryDidChange(from: nil)
+            if query["focus"] == "1", let window = FolderRegistry.windows(of: model).first(where: { $0.tabGroup?.selectedWindow === $0 }),
+               let split = window.contentViewController as? FolderSplitViewController {
+                split.container.focusSearch(seed: query["seed"])
+            }
+            if query["q"] != nil || query["regex"] != nil || query["case"] != nil || query["word"] != nil || query["include"] != nil || query["exclude"] != nil {
+                search.searchNow()
+            }
+        case "ui/sidebar-mode":
+            targetFolder(query["folder"])?.sidebarMode = query["value"] == "search" ? .search : .files
+        case "ui/folder-search-open":
+            // A click on result `file` (and `match`); focus=0 keeps the keyboard in the list (Space).
+            guard let model = targetFolder(query["folder"]), let file = Int(query["file"] ?? "") else { return }
+            model.search.open(file: file, match: Int(query["match"] ?? ""), focusEditor: query["focus"] != "0")
+        case "ui/folder-search-step":
+            targetFolder(query["folder"])?.search.step(by: query["value"] == "-1" ? -1 : 1)
+        case "ui/folder-search-dismiss":
+            guard let model = targetFolder(query["folder"]), let file = Int(query["file"] ?? "") else { return }
+            model.search.dismiss(file: file, match: Int(query["match"] ?? ""))
+        case "ui/folder-search-collapse":
+            guard let model = targetFolder(query["folder"]) else { return }
+            if let file = Int(query["file"] ?? "") { model.search.setCollapsed(query["value"] != "0", file: file) } else { model.search.setAllCollapsed(query["value"] != "0") }
+        case "ui/folder-replace":
+            // scope=all (Replace All, confirmed) · scope=file&file= · scope=match&file=&match= · scope=undo
+            guard let model = targetFolder(query["folder"]) else { return }
+            let window = FolderRegistry.windows(of: model).first
+            switch query["scope"] {
+            case "file": if let file = Int(query["file"] ?? "") { model.search.replace(file: file, match: nil, window: window) }
+            case "match": if let file = Int(query["file"] ?? ""), let match = Int(query["match"] ?? "") { model.search.replace(file: file, match: match, window: window) }
+            case "undo": model.search.undoReplace()
+            case "ask": model.search.replaceAll(window: window)
+            default: model.search.replaceAll(window: window, confirmed: true)
+            }
+        case "debug/main-latency":
+            // start: samples the main thread every 10 ms; stop&out=: writes the largest and median lateness.
+            if query["value"] == "stop", let path = safePath(query["out"]) {
+                MainLatencyProbe.shared.stop(writingTo: path)
+            } else {
+                MainLatencyProbe.shared.start()
+            }
+        case "debug/folder-search":
+            guard let path = safePath(query["out"]), let model = targetFolder(query["folder"]) else { return }
+            let search = model.search
+            var lines = [
+                "mode: \(model.sidebarMode.rawValue)",
+                "query: \(search.pattern.debugDescription) regex=\(search.isRegex) case=\(search.matchCase) word=\(search.wholeWord) include=\(search.include.debugDescription) exclude=\(search.exclude.debugDescription)",
+                "replace: shown=\(search.showsReplace) \(search.replacement.debugDescription) undo=\(search.lastReplace?.count ?? 0)",
+                "status: \(search.status) \(search.statusText)",
+                "searched: \(search.progress.searchedFiles) matches=\(search.matchCount) files=\(search.files.count) truncated=\(search.progress.isTruncated) elapsed=\(search.progress.elapsed)",
+                "selection: \(search.selection.map { "\($0.file):\($0.match.map(String.init) ?? "-")" } ?? "-")",
+                "firstResponder: \(NSApp.windows.first { $0.isVisible && $0.tabbingIdentifier == model.tabbingIdentifier }?.firstResponder.map { String(describing: type(of: $0)) } ?? "-")",
+            ]
+            let windows = FolderRegistry.windows(of: model)
+            let shown = windows.first { $0.tabGroup?.selectedWindow === $0 } ?? windows.first
+            if let controller = (shown?.contentViewController as? FolderSplitViewController)?.container.search {
+                lines.append("rows: \(controller.rows.count)")
+                lines += controller.rowDescriptions.prefix(Int(query["rows"] ?? "") ?? 40).map { "  | " + $0 }
+            }
+            try? lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
         case "debug/folders":
             guard let path = safePath(query["out"]) else { return }
             var lines: [String] = []
             for model in FolderRegistry.folders {
                 lines.append("folder: \(model.root.path) hidden=\(model.showsHiddenAndIgnored)")
+                lines.append("  index: \(model.cachedFileIndex.map { "\($0.count) files" } ?? "none") indexing=\(model.isIndexing) snapshot=\(model.indexingSnapshot.count) truncated=\(model.indexIsTruncated) builds=\(model.indexBuilds)")
                 let windows = FolderRegistry.windows(of: model)
                 lines.append("  windows: \(windows.map(\.title)) tabs=\(windows.first?.tabbedWindows?.count ?? 1)")
                 // The selected tab's sidebar: hidden tabs catch up with changes when shown.

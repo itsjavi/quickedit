@@ -55,6 +55,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         QuickOpenController.show(in: NSApp.keyWindow ?? NSApp.mainWindow)
     }
 
+    // MARK: Find in Folder (decision-9)
+
+    /// The folder window in front and its sidebar.
+    private var frontFolderSplit: (model: FolderModel, split: FolderSplitViewController)? {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let model = QuickOpenController.folder(of: window),
+              let split = window.contentViewController as? FolderSplitViewController else { return nil }
+        return (model, split)
+    }
+
+    /// ⇧⌘F: Search in the sidebar, seeded with the editor's one-line selection.
+    @objc func findInFolder(_ sender: Any?) {
+        guard let (_, split) = frontFolderSplit else { return }
+        split.revealSidebar()
+        split.container.focusSearch(seed: selectedTextForSearch())
+    }
+
+    /// ⌥⇧⌘F: the same with the replace field shown.
+    @objc func replaceInFolder(_ sender: Any?) {
+        guard let (model, split) = frontFolderSplit else { return }
+        model.search.showsReplace = true
+        model.search.queryDidChange(from: nil)
+        split.revealSidebar()
+        split.container.focusSearch(seed: selectedTextForSearch())
+    }
+
+    /// ⇧⌘E: the file tree.
+    @objc func showFolderFiles(_ sender: Any?) {
+        guard let (model, split) = frontFolderSplit else { return }
+        split.revealSidebar()
+        model.sidebarMode = .files
+    }
+
+    /// F4 / ⇧F4: the next or previous search result, opened with the keyboard staying where it is.
+    @objc func nextFolderSearchResult(_ sender: Any?) { frontFolderSplit?.model.search.step(by: 1) }
+    @objc func previousFolderSearchResult(_ sender: Any?) { frontFolderSplit?.model.search.step(by: -1) }
+
+    private func selectedTextForSearch() -> String? {
+        guard let textView = (NSApp.keyWindow ?? NSApp.mainWindow)?.firstResponder as? NSTextView,
+              textView is EditorTextView else { return nil }
+        let range = textView.selectedRange()
+        guard range.length > 0, range.length <= 200 else { return nil }
+        let text = (textView.string as NSString).substring(with: range)
+        return text.contains(where: \.isNewline) ? nil : text
+    }
+
     @objc func checkForUpdates(_ sender: Any?) {
         updater?.checkForUpdates(sender)
     }
@@ -104,7 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(checkForUpdates(_:)): return updater?.updater.canCheckForUpdates ?? false
-        case #selector(quickOpen(_:)): return (NSApp.keyWindow ?? NSApp.mainWindow).flatMap(QuickOpenController.folder(of:)) != nil
+        case #selector(quickOpen(_:)), #selector(findInFolder(_:)), #selector(replaceInFolder(_:)), #selector(showFolderFiles(_:)):
+            return (NSApp.keyWindow ?? NSApp.mainWindow).flatMap(QuickOpenController.folder(of:)) != nil
+        case #selector(nextFolderSearchResult(_:)), #selector(previousFolderSearchResult(_:)):
+            return frontFolderSplit.map { !$0.model.search.files.isEmpty } ?? false
         case #selector(toggleLineNumbers(_:)): menuItem.state = settings.showLineNumbers ? .on : .off
         case #selector(toggleInvisibles(_:)): menuItem.state = settings.showInvisibles ? .on : .off
         case #selector(toggleWrapLines(_:)): menuItem.state = settings.wrapLines ? .on : .off

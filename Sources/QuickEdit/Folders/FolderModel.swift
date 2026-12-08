@@ -20,6 +20,15 @@ extension Notification.Name {
     }
     /// Expanded folders, shared by the sidebars of every window in the group.
     var expanded: Set<URL> = []
+    /// Files or Search, shared by the sidebars of every window in the group.
+    var sidebarMode = FolderSidebarMode.files {
+        didSet {
+            if sidebarMode != oldValue { NotificationCenter.default.post(name: .folderSidebarModeDidChange, object: self) }
+        }
+    }
+    /// Find in Folder's query and results (decision-9).
+    @ObservationIgnored private(set) lazy var search = FolderSearchModel(folder: self)
+
     @ObservationIgnored private var listings: [URL: [FolderEntry]] = [:]
     @ObservationIgnored let rules: IgnoreRules
     @ObservationIgnored private var watcher: FileWatcher?
