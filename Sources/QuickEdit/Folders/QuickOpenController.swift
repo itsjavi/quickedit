@@ -6,6 +6,8 @@ final class QuickOpenController: NSViewController, NSSearchFieldDelegate, NSTabl
     private let model: FolderModel
     private let field = NSSearchField()
     private let table = NSTableView()
+    /// "Listing files…" while a huge folder's index is still being built.
+    private let status = NSTextField(labelWithString: "")
     private var paths: [String] = []
     private(set) var results: [FuzzyMatcher.Match] = []
     static let limit = 60
@@ -51,9 +53,14 @@ final class QuickOpenController: NSViewController, NSSearchFieldDelegate, NSTabl
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        status.font = .systemFont(ofSize: 11)
+        status.textColor = .secondaryLabelColor
+        status.translatesAutoresizingMaskIntoConstraints = false
+        status.isHidden = true
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 420))
         root.addSubview(field)
         root.addSubview(scroll)
+        root.addSubview(status)
         NSLayoutConstraint.activate([
             field.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
             field.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
@@ -62,6 +69,8 @@ final class QuickOpenController: NSViewController, NSSearchFieldDelegate, NSTabl
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            status.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -8),
             root.widthAnchor.constraint(equalToConstant: 560),
             root.heightAnchor.constraint(equalToConstant: 420),
         ])
@@ -75,9 +84,30 @@ final class QuickOpenController: NSViewController, NSSearchFieldDelegate, NSTabl
     }
 
     func loadIndex() {
+        NotificationCenter.default.addObserver(self, selector: #selector(indexDidProgress(_:)), name: .folderIndexDidProgress, object: model)
         model.withFileIndex { [weak self] paths in
-            self?.paths = paths
-            self?.search(self?.field.stringValue ?? "")
+            guard let self else { return }
+            NotificationCenter.default.removeObserver(self, name: .folderIndexDidProgress, object: model)
+            status.isHidden = true
+            self.paths = paths
+            search(field.stringValue)
+        }
+        if model.isIndexing { indexDidProgress(nil) }
+    }
+
+    /// Huge folders: results from the files listed so far, until the index is complete.
+    @objc private func indexDidProgress(_ notification: Notification?) {
+        guard model.isIndexing else { return }
+        paths = model.indexingSnapshot
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        status.stringValue = "Listing files… \(formatter.string(from: NSNumber(value: paths.count)) ?? "\(paths.count)") so far"
+        status.isHidden = false
+        let selected = table.selectedRow >= 0 && table.selectedRow < results.count ? results[table.selectedRow].path : nil
+        search(field.stringValue)
+        // Keep the user's choice while better matches stream in.
+        if let selected, let row = results.firstIndex(where: { $0.path == selected }) {
+            table.selectRowIndexes([row], byExtendingSelection: false)
         }
     }
 

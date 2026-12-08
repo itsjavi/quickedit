@@ -5,6 +5,9 @@ import QuickEditCore
 extension Notification.Name {
     /// Posted by a `FolderModel` when its tree changed on disk or its filters changed; sidebars reload.
     static let folderModelDidChange = Notification.Name("QuickEditFolderModelDidChange")
+    /// Posted by a `FolderModel` while its file index is being built, with the files listed so far
+    /// (`indexingSnapshot`), so Quick Open can show results before a huge folder is fully listed.
+    static let folderIndexDidProgress = Notification.Name("QuickEditFolderIndexDidProgress")
 }
 
 /// One open folder (decision-6): its tree, ignore rules, the sidebar state every window of the folder shares, and
@@ -17,13 +20,22 @@ extension Notification.Name {
     }
     /// Expanded folders, shared by the sidebars of every window in the group.
     var expanded: Set<URL> = []
-
     @ObservationIgnored private var listings: [URL: [FolderEntry]] = [:]
     @ObservationIgnored let rules: IgnoreRules
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var index: [String]?
     @ObservationIgnored private var indexWaiters: [([String]) -> Void] = []
-    @ObservationIgnored private var isIndexing = false
+    @ObservationIgnored private(set) var isIndexing = false
+    /// The files listed so far while the index is built (empty otherwise).
+    @ObservationIgnored private(set) var indexingSnapshot: [String] = []
+    /// The index stopped at `indexLimit` files: Find in Folder walks the tree instead of trusting it.
+    @ObservationIgnored private(set) var indexIsTruncated = false
+    /// File events that arrived while the index was being built, applied to it once it's done.
+    @ObservationIgnored private var pendingIndexEvents: [URL] = []
+    /// How many times the index was built from scratch (Test-build checks that saves don't rebuild it).
+    @ObservationIgnored private(set) var indexBuilds = 0
+    /// Enough for huge monorepos (a million paths is roughly 100 MB).
+    static let indexLimit = 1_000_000
 
     var name: String { FileManager.default.displayName(atPath: root.path) }
     /// Windows of this folder share this identifier, so AppKit keeps them in one tab group.
@@ -67,6 +79,7 @@ extension Notification.Name {
     private func invalidateAll() {
         listings.removeAll()
         index = nil
+        if isIndexing { indexIsStaleWhileBuilding = true }
         NotificationCenter.default.post(name: .folderModelDidChange, object: self)
     }
 
@@ -76,6 +89,7 @@ extension Notification.Name {
     private func filesChanged(_ paths: [String]) {
         var touched: Set<URL> = []
         var indexIsStale = false
+        var indexEvents: [URL] = []
         if paths.contains(where: { ($0 as NSString).lastPathComponent == ".gitignore" || $0.contains("/.git/info/exclude") }) {
             rules.reload()
             touched = Set(listings.keys)
@@ -86,10 +100,19 @@ extension Notification.Name {
                 for folder in [url.deletingLastPathComponent(), url] where listings[folder] != nil {
                     touched.insert(folder)
                 }
-                if !indexIsStale, index != nil, isIndexed(url) { indexIsStale = true }
+                if isIndexed(url) { indexEvents.append(url) }
             }
         }
-        if indexIsStale { index = nil }
+        // The index follows files added and removed; saving a file changes nothing in it (before, every save
+        // dropped it, and the next Quick Open re-listed the whole tree).
+        if indexIsStale {
+            index = nil
+            if isIndexing { pendingIndexEvents = []; indexIsStaleWhileBuilding = true }
+        } else if isIndexing {
+            pendingIndexEvents.append(contentsOf: indexEvents)
+        } else if !indexEvents.isEmpty, index != nil, !updateIndex(for: indexEvents) {
+            index = nil
+        }
         var changed: Set<URL> = []
         for folder in touched {
             let entries = try? FolderListing.children(of: folder, rules: rules)
@@ -110,10 +133,46 @@ extension Notification.Name {
     /// Whether Quick Open's index lists `url` (or would list files under it).
     private func isIndexed(_ url: URL) -> Bool {
         guard contains(url) else { return false }
+        let components = relativePath(of: url).split(separator: "/")
+        if components.contains(".git") { return false }
         if showsHiddenAndIgnored { return true }
-        if relativePath(of: url).split(separator: "/").contains(where: { $0.hasPrefix(".") }) { return false }
+        if components.contains(where: { $0.hasPrefix(".") }) { return false }
         return !rules.isIgnored(url, isDirectory: false)
     }
+
+    @ObservationIgnored private var indexIsStaleWhileBuilding = false
+
+    /// Applies file events to the index: files that appeared are inserted where the walk would list them, files and
+    /// folders that are gone are removed. False when it's simpler to rebuild (a new folder, a flood of events).
+    private func updateIndex(for urls: [URL]) -> Bool {
+        guard var paths = index, urls.count <= 2_000 else { return false }
+        for url in urls {
+            let relative = relativePath(of: url)
+            guard !relative.isEmpty else { return false }
+            var isDirectory: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            let position = FolderIndex.position(of: relative, inWalkOrder: paths)
+            if exists, !isDirectory.boolValue {
+                if position >= paths.count || paths[position] != relative { paths.insert(relative, at: position) }
+            } else if exists {
+                // A folder: fine when its files are already listed (their own events add or remove them).
+                let prefix = relative + "/"
+                if position >= paths.count || !paths[position].hasPrefix(prefix) {
+                    if let entries = try? FileManager.default.contentsOfDirectory(atPath: url.path), !entries.isEmpty { return false }
+                }
+            } else {
+                // Gone: the file, or a folder and everything listed under it.
+                var end = position
+                if end < paths.count, paths[end] == relative { end += 1 }
+                let prefix = relative + "/"
+                while end < paths.count, paths[end].hasPrefix(prefix) { end += 1 }
+                if end > position { paths.removeSubrange(position..<end) }
+            }
+        }
+        index = paths
+        return true
+    }
+
 
     /// The folders whose listing changed, in a `folderModelDidChange` notification's user info. Without it,
     /// everything may have changed.
@@ -123,11 +182,13 @@ extension Notification.Name {
     func refresh(_ folder: URL) {
         let key = folder.standardizedFileURL
         listings[key] = nil
-        index = nil
         NotificationCenter.default.post(name: .folderModelDidChange, object: self, userInfo: [Self.changedFoldersKey: Set([key])])
     }
 
     // MARK: Quick Open
+
+    /// Quick Open's index when it's built, current and complete (Find in Folder searches it instead of walking).
+    var cachedFileIndex: [String]? { indexIsTruncated ? nil : index }
 
     /// Relative paths of every file Quick Open can find, built off the main thread and cached until the tree changes.
     func withFileIndex(_ completion: @escaping ([String]) -> Void) {
@@ -138,18 +199,51 @@ extension Notification.Name {
         indexWaiters.append(completion)
         guard !isIndexing else { return }
         isIndexing = true
+        indexBuilds += 1
+        indexIsStaleWhileBuilding = false
+        pendingIndexEvents = []
         let indexer = FolderIndex(root: root, includeHidden: showsHiddenAndIgnored, includeIgnored: showsHiddenAndIgnored, rules: rules)
-        Task.detached(priority: .userInitiated) {
-            let paths = (try? indexer.build()) ?? []
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                isIndexing = false
-                index = paths
-                let waiters = indexWaiters
-                indexWaiters = []
-                for waiter in waiters { waiter(paths) }
+        let limit = Self.indexLimit
+        Thread.detachNewThread { [weak self] in
+            var paths: [String] = []
+            var lastSnapshot = ContinuousClock.now
+            try? indexer.walk { path in
+                paths.append(path)
+                // Huge folders: Quick Open shows what's listed so far, a few times a second.
+                if paths.count % 512 == 0, ContinuousClock.now - lastSnapshot > .milliseconds(250) {
+                    lastSnapshot = .now
+                    let snapshot = paths
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            guard let self, self.isIndexing else { return }
+                            self.indexingSnapshot = snapshot
+                            NotificationCenter.default.post(name: .folderIndexDidProgress, object: self)
+                        }
+                    }
+                }
+                return paths.count < limit
+            }
+            let result = paths
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.finishIndexing(result, truncated: result.count >= limit) }
             }
         }
+    }
+
+    private func finishIndexing(_ paths: [String], truncated: Bool) {
+        isIndexing = false
+        indexingSnapshot = []
+        indexIsTruncated = truncated
+        index = paths
+        // Changes made while it was listed: applied now, or another round when they can't be.
+        if indexIsStaleWhileBuilding || (!pendingIndexEvents.isEmpty && !updateIndex(for: pendingIndexEvents)) {
+            index = nil
+        }
+        pendingIndexEvents = []
+        let current = index ?? paths
+        let waiters = indexWaiters
+        indexWaiters = []
+        for waiter in waiters { waiter(current) }
     }
 }
 
