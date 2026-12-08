@@ -313,6 +313,9 @@ only against files under `/private/tmp` or `/private/var/folders`. Add `doc=<pat
 - `debug/tokens?out=&location=&length=` writes the highlighter's tokens (`"text"<TAB>kind`) for a range
 - `ui/table?value=0|1`, `ui/table-cell?row=&column=&value=` (data rows), `ui/table-select?rows=0,2`,
   `ui/table-command?name=addRow:|insertRowAbove:|deleteSelectedRows:|addColumn:|deleteSelectedColumn:|toggleHeader:`
+- `ui/activate?focus=tree|results|editor` makes the folder's selected tab key, for website captures of an active
+  window. macOS only activates regular apps: send `ui/activate?policy=regular`, then `open -a` the app (no `-g`), then
+  `ui/activate?focus=…&tab=<window title>`. It takes focus, so only when the user agreed in chat; quit the app right after
 - `ui/discard` (closes without saving or asking), `ui/front?value=1|0` (orders the window above others without
   activating, so WebKit paints for captures: agreed UI sessions only)
 - `debug/editor-bench?out=&count=[&location=][&pause=1]` types into the middle of the open file (or at `location`) and

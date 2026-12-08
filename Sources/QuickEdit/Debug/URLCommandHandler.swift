@@ -300,6 +300,31 @@ enum DebugHooks {
             // Agreed UI sessions only: shows the window above others (no activation) so WebKit paints for captures.
             guard let window = editor?.view.window else { return }
             if query["value"] == "0" { window.orderBack(nil) } else { window.orderFrontRegardless() }
+        case "ui/activate":
+            // Agreed screenshot sessions only (it takes focus): activates the app and makes the folder's selected
+            // tab key, so captures show an active window (coloured buttons, tab bar, accent selection). `focus=` puts
+            // the keyboard in the file tree, the search results or the editor. Quit the app afterwards.
+            // macOS only lets a regular app come forward: `policy=regular` turns the Dock icon on first, then
+            // `open -a` the app (a user-style activation) and send this hook again.
+            if query["policy"] == "regular" {
+                NSApp.setActivationPolicy(.regular)
+                return
+            }
+            // `tab=` picks the tab by window title (activation can select another tab of the group).
+            guard let model = targetFolder(query["folder"]) else { return }
+            let windows = FolderRegistry.windows(of: model)
+            guard let window = windows.first(where: { query["tab"].map($0.title.hasSuffix) ?? false })
+                ?? windows.first(where: { $0.tabGroup?.selectedWindow === $0 }) ?? windows.first,
+                let split = window.contentViewController as? FolderSplitViewController else { return }
+            NSApp.activate()
+            window.tabGroup?.selectedWindow = window
+            window.makeKeyAndOrderFront(nil)
+            switch query["focus"] {
+            case "tree": window.makeFirstResponder(split.sidebar.outlineViewForCapture)
+            case "results": if let table = split.container.search?.table { window.makeFirstResponder(table) }
+            case "editor": if let editor = (window.windowController as? DocumentWindowController)?.document as? TextDocument { window.makeFirstResponder(editor.editor?.textView) }
+            default: break
+            }
         case "debug/editor-bench":
             // Types `count` characters one by one into the middle of the open file (or at `location`), laying out
             // and recolouring the visible range after each, and writes per-keystroke timings. `pause=1` then waits
@@ -515,6 +540,7 @@ enum DebugHooks {
         lines.append("suppressedDialog: \(Dialogs.lastSuppressed ?? "-")")
         lines.append("windows: \(NSApp.windows.filter(\.isVisible).map(\.title))")
         lines.append("tabGroups: \(Set(NSApp.windows.compactMap { $0.tabbedWindows?.count }).sorted())")
+        lines.append("active: \(NSApp.isActive) keyWindow: \(NSApp.keyWindow?.title ?? "-") mainWindow: \(NSApp.mainWindow?.title ?? "-") policy: \(NSApp.activationPolicy().rawValue)")
         for (index, editor) in editors.enumerated() {
             let state = editor.document.state
             let prefix = "doc\(index)"

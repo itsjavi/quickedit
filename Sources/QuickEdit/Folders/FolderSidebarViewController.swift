@@ -274,6 +274,9 @@ final class FolderSidebarViewController: NSViewController, NSOutlineViewDataSour
         }
     }
 
+    /// The tree, for the Test build's `ui/activate?focus=tree`.
+    var outlineViewForCapture: NSOutlineView { outlineView }
+
     var selectedURL: URL? { (outlineView.item(atRow: outlineView.selectedRow) as? FolderNode)?.url }
     var clickedURL: URL? { outlineView.clickedRow >= 0 ? (outlineView.item(atRow: outlineView.clickedRow) as? FolderNode)?.url : nil }
 
