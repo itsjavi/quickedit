@@ -2,6 +2,23 @@
 
 Notable changes in each QuickEdit release, written from its commit messages by `scripts/changelog.sh`.
 
+## 0.4.0 (2026-12-08)
+
+### Features
+
+- **folders:** find and replace in folders (cb34fe4)
+
+### Fixes
+
+- **quick-open:** find every file in huge folders, and show results while listing (1c45b3f)
+- **syntax:** Lumiose styles stay highlighted correctly after typing /* above $references (e73635e)
+
+### Performance
+
+- **folders:** list huge folders on several threads, in path order (910b930)
+- **editor:** no pause on the first keystroke in a large Markdown file (599fa43)
+- **editor:** large files catch up on colours off the main thread when typing pauses (8bf7549)
+
 ## 0.3.1 (2026-10-27)
 
 ### Features
